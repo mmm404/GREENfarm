@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { mockFarmers } from '@/data/mockData';
 import { useToast } from '@/hooks/use-toast';
+import GpsMap from '@/components/GpsMap';
 
 const RATE_PER_KWH = 50; // KES per kWh
 const RATE_PER_ACRE = 500; // KES per acre
@@ -129,13 +130,14 @@ const FarmerDetail = () => {
                         <div className="mb-2 flex items-center gap-2 text-sm font-medium text-foreground">
                           <MapPin className="h-4 w-4 text-primary" /> GPS Movement
                         </div>
-                        <div className="space-y-1">
-                          {booking.gpsData.map((point, j) => (
-                            <p key={j} className="text-xs text-muted-foreground">
-                              Point {j + 1}: {point.lat.toFixed(4)}, {point.lng.toFixed(4)}
-                            </p>
-                          ))}
-                        </div>
+                        <GpsMap
+                          groups={[{
+                            points: booking.gpsData,
+                            color: 'hsl(145, 63%, 32%)',
+                            label: `${booking.toolName} — ${booking.date}`,
+                          }]}
+                          height={200}
+                        />
                       </div>
 
                       {/* Receipt Panel */}

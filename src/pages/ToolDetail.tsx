@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { mockTools, mockFarmers } from '@/data/mockData';
+import GpsMap from '@/components/GpsMap';
 
 const statusColors: Record<string, string> = {
   available: 'bg-success text-success-foreground',
@@ -106,33 +107,14 @@ const ToolDetail = () => {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-3">
-              {toolBookings.map((booking, i) => (
-                <div key={booking.id} className="rounded-lg border border-border bg-muted/30 p-3">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-sm font-medium text-foreground">{booking.farmerName}</span>
-                    <span className="text-xs text-muted-foreground">{booking.date}</span>
-                  </div>
-                  <div className="flex gap-2">
-                    {booking.gpsData.map((point, j) => (
-                      <span
-                        key={j}
-                        className="inline-block rounded-full px-2 py-0.5 text-xs font-mono"
-                        style={{
-                          backgroundColor: `hsl(${145 - i * 30} 63% ${42 + j * 5}%)`,
-                          color: 'white',
-                        }}
-                      >
-                        {point.lat.toFixed(3)}, {point.lng.toFixed(3)}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-              {toolBookings.length === 0 && (
-                <p className="text-sm text-muted-foreground">No GPS data available.</p>
-              )}
-            </div>
+            <GpsMap
+              groups={toolBookings.map((booking, i) => ({
+                points: booking.gpsData,
+                color: `hsl(${145 - i * 40}, 63%, 42%)`,
+                label: `${booking.farmerName} — ${booking.date}`,
+              }))}
+              height={320}
+            />
           </CardContent>
         </Card>
       </div>
