@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, MoreVertical, Search, Download, Printer } from 'lucide-react';
+import { Plus, MoreVertical, Search, Download } from 'lucide-react';
 import { motion } from 'framer-motion';
 import DashboardLayout from '@/components/DashboardLayout';
 import { Button } from '@/components/ui/button';
@@ -8,17 +8,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
 } from '@/components/ui/dialog';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useToast } from '@/hooks/use-toast';
 import { Farmer } from '@/types';
@@ -97,9 +90,9 @@ const Farmers = () => {
 
   return (
     <DashboardLayout>
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Farmers</h1>
+          <h1 className="text-xl font-bold text-foreground sm:text-2xl">Farmers</h1>
           <p className="text-sm text-muted-foreground">Manage registered farmers</p>
         </div>
         <div className="flex gap-2">
@@ -145,16 +138,53 @@ const Farmers = () => {
       {/* Search */}
       <div className="relative mb-4">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search farmers..."
-          className="pl-10"
-        />
+        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search farmers..." className="pl-10" />
       </div>
 
-      {/* Farmer List */}
-      <div className="glass-card overflow-hidden rounded-xl">
+      {/* Mobile: Card List / Desktop: Table */}
+      <div className="block sm:hidden space-y-3">
+        {filtered.map((farmer, i) => (
+          <motion.div
+            key={farmer.id}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: i * 0.05 }}
+            onClick={() => navigate(`/farmers/${farmer.id}`)}
+            className="glass-card rounded-xl p-4 cursor-pointer active:scale-[0.98] transition-transform"
+          >
+            <div className="flex items-center justify-between mb-2">
+              <p className="font-medium text-foreground">{farmer.name}</p>
+              <div className="flex items-center gap-2">
+                <Badge variant={farmer.isActive ? 'default' : 'secondary'} className={farmer.isActive ? 'bg-success text-success-foreground' : ''}>
+                  {farmer.isActive ? 'Active' : 'Inactive'}
+                </Badge>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button onClick={(e) => e.stopPropagation()} className="p-1 rounded hover:bg-muted">
+                      <MoreVertical className="h-4 w-4 text-muted-foreground" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onClick={(e) => { e.stopPropagation(); setBlacklistTarget(farmer); setBlacklistOpen(true); }}
+                      className="text-destructive"
+                    >
+                      Blacklist Farmer
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">{farmer.phone} · {farmer.location}</p>
+            <p className="text-xs text-muted-foreground">Registered: {farmer.dateRegistered}</p>
+          </motion.div>
+        ))}
+        {filtered.length === 0 && (
+          <div className="p-8 text-center text-muted-foreground">No farmers found.</div>
+        )}
+      </div>
+
+      <div className="hidden sm:block glass-card overflow-hidden rounded-xl">
         <table className="w-full">
           <thead>
             <tr className="border-b border-border bg-muted/50">
@@ -197,11 +227,7 @@ const Farmers = () => {
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setBlacklistTarget(farmer);
-                          setBlacklistOpen(true);
-                        }}
+                        onClick={(e) => { e.stopPropagation(); setBlacklistTarget(farmer); setBlacklistOpen(true); }}
                         className="text-destructive"
                       >
                         Blacklist Farmer
