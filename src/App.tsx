@@ -11,6 +11,7 @@ import FarmerDetail from "./pages/FarmerDetail";
 import Tools from "./pages/Tools";
 import ToolDetail from "./pages/ToolDetail";
 import Options from "./pages/Options";
+import AdminOptions from "./pages/AdminOptions";
 import Notifications from "./pages/Notifications";
 import NotFound from "./pages/NotFound";
 
@@ -31,6 +32,7 @@ const App = () => (
           <Route path="/tools" element={<Tools />} />
           <Route path="/tools/:id" element={<ToolDetail />} />
           <Route path="/options" element={<Options />} />
+          <Route path="/admin" element={<AdminOptions />} />
           <Route path="/notifications" element={<Notifications />} />
           <Route path="*" element={<NotFound />} />
         </Routes>

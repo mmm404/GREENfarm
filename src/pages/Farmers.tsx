@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, MoreVertical, Search, Download } from 'lucide-react';
+import { Plus, MoreVertical, Search, Download, AlertCircle } from 'lucide-react';
 import { motion } from 'framer-motion';
 import DashboardLayout from '@/components/DashboardLayout';
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,9 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { Farmer } from '@/types';
 import { mockFarmers } from '@/data/mockData';
+import { validatePhone, validateNationalId, validateLocation } from '@/lib/validation';
+import { searchCounties } from '@/services/locationService';
+import { PHONE_STANDARDS, NATIONAL_ID_STANDARDS } from '@/constants/dataStandards';
 
 const Farmers = () => {
   const [farmers, setFarmers] = useState<Farmer[]>(mockFarmers);
@@ -25,6 +28,8 @@ const Farmers = () => {
   const [blacklistTarget, setBlacklistTarget] = useState<Farmer | null>(null);
   const [blacklistId, setBlacklistId] = useState('');
   const [newFarmer, setNewFarmer] = useState({ name: '', phone: '', nationalId: '', location: '' });
+  const [formErrors, setFormErrors] = useState<{ [key: string]: string[] }>({});
+  const [locationSuggestions, setLocationSuggestions] = useState<string[]>([]);
   const navigate = useNavigate();
   const { toast } = useToast();
 
@@ -35,14 +40,109 @@ const Farmers = () => {
         f.location.toLowerCase().includes(search.toLowerCase()))
   );
 
+  // Validate individual fields as user types
+  const handlePhoneChange = (value: string) => {
+    setNewFarmer((p) => ({ ...p, phone: value }));
+    if (value) {
+      const result = validatePhone(value);
+      if (result.errors.length > 0) {
+        setFormErrors((prev) => ({ ...prev, phone: result.errors }));
+      } else {
+        setFormErrors((prev) => {
+          const { phone, ...rest } = prev;
+          return rest;
+        });
+      }
+    }
+  };
+
+  const handleNationalIdChange = (value: string) => {
+    setNewFarmer((p) => ({ ...p, nationalId: value }));
+    if (value) {
+      const result = validateNationalId(value);
+      if (result.errors.length > 0) {
+        setFormErrors((prev) => ({ ...prev, nationalId: result.errors }));
+      } else {
+        setFormErrors((prev) => {
+          const { nationalId, ...rest } = prev;
+          return rest;
+        });
+      }
+    }
+  };
+
+  const handleLocationChange = (value: string) => {
+    setNewFarmer((p) => ({ ...p, location: value }));
+    if (value && value.length >= 2) {
+      // Show county suggestions
+      const suggestions = searchCounties(value);
+      setLocationSuggestions(suggestions.slice(0, 5));
+      // Validate
+      const result = validateLocation(value);
+      if (result.errors.length > 0) {
+        setFormErrors((prev) => ({ ...prev, location: result.errors }));
+      } else {
+        setFormErrors((prev) => {
+          const { location, ...rest } = prev;
+          return rest;
+        });
+      }
+    } else {
+      setLocationSuggestions([]);
+    }
+  };
+
   const handleAddFarmer = () => {
-    if (!newFarmer.name || !newFarmer.phone || !newFarmer.nationalId) {
-      toast({ title: 'Error', description: 'Please fill all required fields', variant: 'destructive' });
+    const errors: { [key: string]: string[] } = {};
+
+    // Validate name
+    if (!newFarmer.name || newFarmer.name.trim().length < 2) {
+      errors.name = ['Name must be at least 2 characters'];
+    }
+
+    // Validate phone
+    if (!newFarmer.phone) {
+      errors.phone = ['Phone number is required'];
+    } else {
+      const phoneResult = validatePhone(newFarmer.phone);
+      if (!phoneResult.isValid) {
+        errors.phone = phoneResult.errors;
+      }
+    }
+
+    // Validate national ID
+    if (!newFarmer.nationalId) {
+      errors.nationalId = ['National ID is required'];
+    } else {
+      const idResult = validateNationalId(newFarmer.nationalId);
+      if (!idResult.isValid) {
+        errors.nationalId = idResult.errors;
+      }
+    }
+
+    // Validate location
+    if (newFarmer.location) {
+      const locResult = validateLocation(newFarmer.location);
+      if (!locResult.isValid) {
+        errors.location = locResult.errors;
+      }
+    }
+
+    // If errors, display and prevent submission
+    if (Object.keys(errors).length > 0) {
+      setFormErrors(errors);
+      toast({ title: 'Validation Failed', description: 'Please fix all errors before submitting', variant: 'destructive' });
       return;
     }
+
+    // All valid, create farmer
+    const phoneResult = validatePhone(newFarmer.phone);
     const farmer: Farmer = {
       id: Date.now().toString(),
-      ...newFarmer,
+      name: newFarmer.name,
+      phone: phoneResult.value || newFarmer.phone, // Use normalized phone
+      nationalId: newFarmer.nationalId,
+      location: newFarmer.location,
       dateRegistered: new Date().toISOString().split('T')[0],
       isActive: false,
       isBlacklisted: false,
@@ -50,6 +150,8 @@ const Farmers = () => {
     };
     setFarmers((prev) => [farmer, ...prev]);
     setNewFarmer({ name: '', phone: '', nationalId: '', location: '' });
+    setFormErrors({});
+    setLocationSuggestions([]);
     setAddOpen(false);
     toast({ title: 'Farmer added', description: `${farmer.name} has been registered.` });
   };
@@ -112,23 +214,102 @@ const Farmers = () => {
                 <DialogTitle>Register New Farmer</DialogTitle>
               </DialogHeader>
               <div className="space-y-4 pt-4">
+                {/* Name */}
                 <div className="space-y-2">
                   <Label>Full Name *</Label>
-                  <Input value={newFarmer.name} onChange={(e) => setNewFarmer((p) => ({ ...p, name: e.target.value }))} placeholder="Enter full name" />
+                  <Input
+                    value={newFarmer.name}
+                    onChange={(e) => setNewFarmer((p) => ({ ...p, name: e.target.value }))}
+                    placeholder="Enter full name"
+                    className={formErrors.name ? 'border-destructive' : ''}
+                  />
+                  {formErrors.name && (
+                    <p className="text-xs text-destructive flex items-center gap-1">
+                      <AlertCircle className="h-3 w-3" />
+                      {formErrors.name[0]}
+                    </p>
+                  )}
                 </div>
+
+                {/* Phone */}
                 <div className="space-y-2">
-                  <Label>Phone Number *</Label>
-                  <Input value={newFarmer.phone} onChange={(e) => setNewFarmer((p) => ({ ...p, phone: e.target.value }))} placeholder="+254..." />
+                  <Label>Phone Number * ({PHONE_STANDARDS.EXAMPLE})</Label>
+                  <Input
+                    value={newFarmer.phone}
+                    onChange={(e) => handlePhoneChange(e.target.value)}
+                    placeholder="+254... or 07..."
+                    className={formErrors.phone ? 'border-destructive' : ''}
+                  />
+                  {formErrors.phone && (
+                    <p className="text-xs text-destructive flex items-center gap-1">
+                      <AlertCircle className="h-3 w-3" />
+                      {formErrors.phone[0]}
+                    </p>
+                  )}
                 </div>
+
+                {/* National ID */}
                 <div className="space-y-2">
-                  <Label>National ID *</Label>
-                  <Input value={newFarmer.nationalId} onChange={(e) => setNewFarmer((p) => ({ ...p, nationalId: e.target.value }))} placeholder="Enter National ID" />
+                  <Label>National ID * ({NATIONAL_ID_STANDARDS.EXAMPLE})</Label>
+                  <Input
+                    value={newFarmer.nationalId}
+                    onChange={(e) => handleNationalIdChange(e.target.value)}
+                    placeholder="6-8 digits"
+                    className={formErrors.nationalId ? 'border-destructive' : ''}
+                  />
+                  {formErrors.nationalId && (
+                    <p className="text-xs text-destructive flex items-center gap-1">
+                      <AlertCircle className="h-3 w-3" />
+                      {formErrors.nationalId[0]}
+                    </p>
+                  )}
                 </div>
-                <div className="space-y-2">
-                  <Label>Location</Label>
-                  <Input value={newFarmer.location} onChange={(e) => setNewFarmer((p) => ({ ...p, location: e.target.value }))} placeholder="County / Area" />
+
+                {/* Location */}
+                <div className="space-y-2 relative">
+                  <Label>Location (County / Sub-county)</Label>
+                  <Input
+                    value={newFarmer.location}
+                    onChange={(e) => handleLocationChange(e.target.value)}
+                    placeholder="e.g., Kiambu, Limuru"
+                    className={formErrors.location ? 'border-destructive' : ''}
+                  />
+                  {formErrors.location && (
+                    <p className="text-xs text-destructive flex items-center gap-1">
+                      <AlertCircle className="h-3 w-3" />
+                      {formErrors.location[0]}
+                    </p>
+                  )}
+                  {/* Location suggestions */}
+                  {locationSuggestions.length > 0 && (
+                    <div className="absolute z-10 top-full left-0 right-0 mt-1 bg-card border border-border rounded-md shadow-lg">
+                      {locationSuggestions.map((county) => (
+                        <button
+                          key={county}
+                          onClick={() => {
+                            setNewFarmer((p) => ({ ...p, location: county }));
+                            setLocationSuggestions([]);
+                            setFormErrors((prev) => {
+                              const { location, ...rest } = prev;
+                              return rest;
+                            });
+                          }}
+                          className="w-full text-left px-3 py-2 text-sm hover:bg-muted first:rounded-t-md last:rounded-b-md"
+                        >
+                          {county}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <Button onClick={handleAddFarmer} className="w-full gradient-green text-primary-foreground">Register Farmer</Button>
+
+                <Button
+                  onClick={handleAddFarmer}
+                  disabled={Object.keys(formErrors).length > 0}
+                  className="w-full gradient-green text-primary-foreground"
+                >
+                  Register Farmer
+                </Button>
               </div>
             </DialogContent>
           </Dialog>

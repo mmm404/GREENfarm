@@ -1,3 +1,4 @@
+import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Download, MapPin, Receipt, Zap, Phone, Calendar, User } from 'lucide-react';
 import { motion } from 'framer-motion';
@@ -8,6 +9,9 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { mockFarmers } from '@/data/mockData';
 import { useToast } from '@/hooks/use-toast';
+import { GoogleMapsGPSTrail } from '@/components/GoogleMapsGPSTrail';
+import { useGPSDataWithPower } from '@/hooks/useApi';
+
 
 const RATE_PER_KWH = 50;
 const RATE_PER_ACRE = 500;
@@ -16,9 +20,9 @@ const FarmerDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const farmer = mockFarmers.find((f) => f.id === id);
+  const originalFarmer = mockFarmers.find((f) => f.id === id);
 
-  if (!farmer) {
+  if (!originalFarmer) {
     return (
       <DashboardLayout>
         <div className="flex h-64 items-center justify-center text-muted-foreground">Farmer not found.</div>
@@ -26,7 +30,15 @@ const FarmerDetail = () => {
     );
   }
 
-  const powerData = farmer.bookings.map((b) => ({
+  // local copy to allow adding/modifying bookings
+  const [farmer, setFarmer] = useState(originalFarmer);
+  const [bookings, setBookings] = useState(originalFarmer.bookings || []);
+  const [selectedBookingId, setSelectedBookingId] = useState<string | null>(bookings[0]?.id || null);
+
+  const selectedBooking = bookings.find((b) => b.id === selectedBookingId) || null;
+
+  // derived power history for all bookings (for trend chart)
+  const powerData = bookings.map((b) => ({
     date: b.date,
     power: b.powerConsumed,
     area: b.areaCovered,
@@ -45,9 +57,61 @@ const FarmerDetail = () => {
     toast({ title: 'Exported', description: 'Farmer data saved.' });
   };
 
-  const handleCheckout = (bookingId: string) => {
+  const handleStkPush = () => {
     toast({ title: 'STK Push Sent', description: "Payment request sent to farmer's phone via M-Pesa." });
   };
+
+  const handleSimulatePayment = (bookingId: string) => {
+    setBookings((prev) =>
+      prev.map((b) => (b.id === bookingId ? { ...b, isPaid: true } : b))
+    );
+    toast({ title: 'Payment Received', description: 'Down payment has been credited.' });
+  };
+
+  const handleTerminateSession = (bookingId: string) => {
+    const b = bookings.find((x) => x.id === bookingId);
+    if (!b) return;
+    const cost = b.powerConsumed * RATE_PER_KWH + b.areaCovered * RATE_PER_ACRE;
+    // simple receipt alert
+    alert(`=== KILIKAWI RENTAL RECEIPT ===\n` +
+      `Date: ${b.date}\n` +
+      `Farmer: ${farmer.name} (ID: ${farmer.nationalId})\n` +
+      `Power used: ${b.powerConsumed} kWh\n` +
+      `Area covered: ${b.areaCovered} acres\n` +
+      `Rate: KES ${RATE_PER_KWH}/kWh, KES ${RATE_PER_ACRE}/acre\n` +
+      `-------------------------------------\n` +
+      `TOTAL DUE: KES ${cost.toLocaleString()}\n` +
+      `\n(This document serves as a formal receipt under Kenyan law.` +
+      ` Terms and conditions apply. Thank you for using Kilikawi services.)`);
+  };
+
+  const handleLaunchRental = () => {
+    const newId = `b${Date.now()}`;
+    const newBooking = {
+      id: newId,
+      farmerId: farmer.id,
+      toolId: 't1',
+      toolName: 'KiliKawi Tiller',
+      date: new Date().toISOString().split('T')[0],
+      endDate: '',
+      powerConsumed: 0,
+      areaCovered: 0,
+      totalCost: 0,
+      isPaid: false,
+      downPayment: 1000,
+      gpsData: [],
+    } as any;
+    setBookings((prev) => [...prev, newBooking]);
+    setSelectedBookingId(newId);
+    handleStkPush();
+  };
+
+  // power/time series for selected booking using gps data
+  const { data: gpsPoints = [], isLoading: gpsLoading } = useGPSDataWithPower(selectedBooking?.id || null, 1000);
+  const bookingChartData = gpsPoints.map((p: any, idx: number) => ({
+    time: new Date(p.timestamp).toLocaleTimeString(),
+    power: p.power,
+  }));
 
   return (
     <DashboardLayout>
@@ -64,9 +128,14 @@ const FarmerDetail = () => {
             {farmer.isActive ? 'Active' : 'Inactive'}
           </Badge>
         </div>
-        <Button variant="outline" size="sm" onClick={handleExport} className="self-start sm:self-auto">
-          <Download className="mr-2 h-4 w-4" /> Export
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={handleExport}>
+            <Download className="mr-2 h-4 w-4" /> Export
+          </Button>
+          <Button variant="outline" size="sm" onClick={handleLaunchRental}>
+            Launch Rental
+          </Button>
+        </div>
       </div>
 
       {/* Contact Info */}
@@ -91,86 +160,107 @@ const FarmerDetail = () => {
         </CardContent>
       </Card>
 
-      {/* Bookings */}
-      <h2 className="mb-3 text-lg font-semibold text-foreground sm:mb-4">Booking History</h2>
-      {farmer.bookings.length === 0 ? (
-        <div className="glass-card rounded-xl p-8 text-center text-muted-foreground">No bookings yet.</div>
-      ) : (
-        <div className="space-y-4 sm:space-y-6">
-          {farmer.bookings.map((booking, i) => {
-            const calculatedCost = booking.powerConsumed * RATE_PER_KWH + booking.areaCovered * RATE_PER_ACRE;
-            return (
-              <motion.div
-                key={booking.id}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: i * 0.1 }}
-              >
-                <Card className="glass-card">
-                  <CardHeader className="pb-2">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <CardTitle className="text-sm sm:text-base">{booking.toolName} — {booking.date}</CardTitle>
-                      <div className="flex items-center gap-2">
-                        <Badge variant={booking.isPaid ? 'default' : 'destructive'} className={booking.isPaid ? 'bg-success text-success-foreground' : ''}>
-                          {booking.isPaid ? 'Paid' : 'Pending'}
-                        </Badge>
-                        {!booking.isPaid && (
-                          <Button size="sm" onClick={() => handleCheckout(booking.id)} className="gradient-green text-primary-foreground">
-                            Checkout
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-3">
-                      {/* GPS Panel */}
-                      <div className="rounded-lg border border-border bg-muted/30 p-3 sm:p-4">
-                        <div className="mb-2 flex items-center gap-2 text-sm font-medium text-foreground">
-                          <MapPin className="h-4 w-4 text-primary" /> GPS Movement
-                        </div>
-                        <div className="space-y-1">
-                          {booking.gpsData.map((point, j) => (
-                            <p key={j} className="text-xs text-muted-foreground">
-                              Point {j + 1}: {point.lat.toFixed(4)}, {point.lng.toFixed(4)}
-                            </p>
-                          ))}
-                        </div>
-                      </div>
+      {/* session selector */}
+      <div className="mb-4 flex items-center gap-4">
+        <label>
+          <span className="text-sm font-medium mr-2">Booking:</span>
+          <select
+            className="border rounded px-2 py-1"
+            value={selectedBookingId || ''}
+            onChange={(e) => setSelectedBookingId(e.target.value)}
+          >
+            {bookings.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.date} – {b.toolName}
+              </option>
+            ))}
+          </select>
+        </label>
+        {selectedBooking && !selectedBooking.isPaid && (
+          <button
+            className="text-xs text-primary underline"
+            onClick={() => handleSimulatePayment(selectedBooking.id)}
+          >
+            Simulate Payment
+          </button>
+        )}
+        {selectedBooking && selectedBooking.isPaid && (
+          <button
+            className="text-xs text-danger underline"
+            onClick={() => handleTerminateSession(selectedBooking.id)}
+          >
+            Terminate Session
+          </button>
+        )}
+      </div>
 
-                      {/* Receipt Panel */}
-                      <div className="rounded-lg border border-border bg-muted/30 p-3 sm:p-4">
-                        <div className="mb-2 flex items-center gap-2 text-sm font-medium text-foreground">
-                          <Receipt className="h-4 w-4 text-primary" /> Payment Info
-                        </div>
-                        <div className="space-y-1 text-xs text-muted-foreground">
-                          <p>Down Payment: KES {booking.downPayment.toLocaleString()}</p>
-                          <p>Power: {booking.powerConsumed} kWh × KES {RATE_PER_KWH}</p>
-                          <p>Area: {booking.areaCovered} acres × KES {RATE_PER_ACRE}</p>
-                          <p className="mt-2 text-sm font-semibold text-foreground">
-                            Total: KES {calculatedCost.toLocaleString()}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Power Panel */}
-                      <div className="rounded-lg border border-border bg-muted/30 p-3 sm:p-4">
-                        <div className="mb-2 flex items-center gap-2 text-sm font-medium text-foreground">
-                          <Zap className="h-4 w-4 text-warning" /> Power Consumption
-                        </div>
-                        <p className="text-2xl font-bold text-foreground">{booking.powerConsumed} kWh</p>
-                        <p className="text-xs text-muted-foreground">{booking.areaCovered} acres covered</p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </motion.div>
-            );
-          })}
+      {/* main content grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* map side */}
+        <div className="relative">
+          {selectedBooking && !selectedBooking.isPaid && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/80">
+              <span className="text-sm font-medium text-muted-foreground">Waiting for down payment</span>
+            </div>
+          )}
+          {selectedBooking && (
+            <GoogleMapsGPSTrail
+              points={
+                gpsPoints && gpsPoints.length > 0
+                  ? gpsPoints
+                  : selectedBooking.gpsData?.map((p: any) => ({ latitude: p.lat, longitude: p.lng, power: selectedBooking.powerConsumed || 0 })) || []
+              }
+              title={selectedBooking.date}
+              height={400}
+              isLoading={gpsLoading}
+              bookingId={selectedBooking.id}
+            />
+          )}
         </div>
-      )}
 
-      {/* Power Consumption Chart */}
+        {/* details side */}
+        <div className="space-y-4">
+          {selectedBooking ? (
+            <Card className="glass-card">
+              <CardHeader>
+                <CardTitle className="text-base">Details</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                <p>Tool: {selectedBooking.toolName}</p>
+                <p>Date: {selectedBooking.date}</p>
+                <p>Area covered: {selectedBooking.areaCovered} acres</p>
+                <p>Power consumed: {selectedBooking.powerConsumed} kWh</p>
+                <p>Down payment: KES {selectedBooking.downPayment.toLocaleString()}</p>
+                <p>Status: {selectedBooking.isPaid ? 'Paid' : 'Waiting payment'}</p>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="text-center text-muted-foreground">Select a booking to view details.</div>
+          )}
+
+          {/* booking power chart */}
+          {bookingChartData.length > 0 && (
+            <Card className="glass-card">
+              <CardHeader>
+                <CardTitle className="text-base">Power Trend (session)</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ResponsiveContainer width="100%" height={200}>
+                  <LineChart data={bookingChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(140 15% 88%)" />
+                    <XAxis dataKey="time" tick={{ fontSize: 10 }} stroke="hsl(150 10% 45%)" />
+                    <YAxis tick={{ fontSize: 10 }} stroke="hsl(150 10% 45%)" />
+                    <Tooltip />
+                    <Line type="monotone" dataKey="power" stroke="hsl(145 63% 32%)" strokeWidth={2} dot={false} name="Power (kW)" />
+                  </LineChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      {/* overall power consumption chart */}
       {powerData.length > 0 && (
         <Card className="mt-4 sm:mt-6 glass-card">
           <CardHeader>

@@ -1,3 +1,4 @@
+import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, AlertTriangle, Zap, MapPin, Calendar } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
@@ -6,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { mockTools, mockFarmers } from '@/data/mockData';
+import { GoogleMapsGPSTrail } from '@/components/GoogleMapsGPSTrail';
+import { useGPSDataWithPower } from '@/hooks/useApi';
 
 const statusColors: Record<string, string> = {
   available: 'bg-success text-success-foreground',
@@ -34,11 +37,24 @@ const ToolDetail = () => {
   const rates = tool.powerConsumptionHistory.map((h) => h.rate);
   const isSpiking = rates.length >= 3 && rates[rates.length - 1] > rates[0] * 1.5;
 
-  const toolBookings = mockFarmers.flatMap((f) =>
-    f.bookings
-      .filter((b) => b.toolId === tool.id)
-      .map((b) => ({ ...b, farmerName: f.name, farmerId: f.id }))
-  ).sort((a, b) => b.date.localeCompare(a.date));
+  const initialToolBookings = mockFarmers
+    .flatMap((f) =>
+      f.bookings
+        .filter((b) => b.toolId === tool.id)
+        .map((b) => ({ ...b, farmerName: f.name, farmerId: f.id }))
+    )
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const [toolBookings, setToolBookings] = useState(initialToolBookings);
+  const [selectedBookingId, setSelectedBookingId] = useState<string | null>(initialToolBookings[0]?.id || null);
+  const selectedBooking = toolBookings.find((b) => b.id === selectedBookingId) || null;
+
+  // fetch gps data for selected booking
+  const { data: liveGps = [], isLoading: liveLoading } = useGPSDataWithPower(selectedBooking?.id || null, 100);
+  const pts =
+    liveGps && liveGps.length > 0
+      ? liveGps
+      : selectedBooking?.gpsData?.map((p: any) => ({ latitude: p.lat, longitude: p.lng, power: selectedBooking?.totalCost || 0 })) || [];
 
   return (
     <DashboardLayout>
@@ -61,78 +77,54 @@ const ToolDetail = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2">
-        {/* Power Consumption Chart */}
-        <Card className="glass-card">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Zap className="h-4 w-4 text-warning" />
-              Power Consumption Rate
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={240}>
-              <LineChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(140 15% 88%)" />
-                <XAxis dataKey="date" tick={{ fontSize: 10 }} stroke="hsl(150 10% 45%)" />
-                <YAxis tick={{ fontSize: 10 }} stroke="hsl(150 10% 45%)" label={{ value: 'kWh/h', angle: -90, position: 'insideLeft', style: { fontSize: 10 } }} />
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (!active || !payload?.length) return null;
-                    const d = payload[0].payload;
-                    return (
-                      <div className="rounded-lg border border-border bg-card p-3 shadow-lg">
-                        <p className="text-sm font-medium">{d.farmerName}</p>
-                        <p className="text-xs text-muted-foreground">{d.date}</p>
-                        <p className="text-sm text-primary font-semibold">{d.rate} kWh/h</p>
-                      </div>
-                    );
-                  }}
-                />
-                <Line type="monotone" dataKey="rate" stroke="hsl(145 63% 32%)" strokeWidth={2} dot={{ fill: 'hsl(145 63% 32%)', r: 4 }} />
-              </LineChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
+      {/* selector and split layout */}
+      <div className="mb-4">
+        <label className="text-sm font-medium mr-2">Select Session:</label>
+        <select
+          className="border rounded px-2 py-1"
+          value={selectedBookingId || ''}
+          onChange={(e) => setSelectedBookingId(e.target.value)}
+        >
+          {toolBookings.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.date} – {b.farmerName}
+            </option>
+          ))}
+        </select>
+      </div>
 
-        {/* GPS Data */}
-        <Card className="glass-card">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <MapPin className="h-4 w-4 text-primary" />
-              GPS Booking Locations
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3 max-h-[280px] overflow-y-auto">
-              {toolBookings.map((booking, i) => (
-                <div key={booking.id} className="rounded-lg border border-border bg-muted/30 p-3">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-sm font-medium text-foreground">{booking.farmerName}</span>
-                    <span className="text-xs text-muted-foreground">{booking.date}</span>
-                  </div>
-                  <div className="flex flex-wrap gap-1 sm:gap-2">
-                    {booking.gpsData.map((point, j) => (
-                      <span
-                        key={j}
-                        className="inline-block rounded-full px-2 py-0.5 text-[10px] sm:text-xs font-mono"
-                        style={{
-                          backgroundColor: `hsl(${145 - i * 30} 63% ${42 + j * 5}%)`,
-                          color: 'white',
-                        }}
-                      >
-                        {point.lat.toFixed(3)}, {point.lng.toFixed(3)}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-              {toolBookings.length === 0 && (
-                <p className="text-sm text-muted-foreground">No GPS data available.</p>
-              )}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div>
+          {selectedBooking ? (
+            <GoogleMapsGPSTrail
+              points={pts}
+              title={selectedBooking.date}
+              height={400}
+              isLoading={liveLoading}
+              bookingId={selectedBooking.id}
+            />
+          ) : (
+            <div className="h-56 flex items-center justify-center text-muted-foreground">
+              No session selected.
             </div>
-          </CardContent>
-        </Card>
+          )}
+        </div>
+        <div className="space-y-4">
+          {selectedBooking ? (
+            <Card className="glass-card">
+              <CardHeader>
+                <CardTitle className="text-base">Session Details</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                <p>Date: {selectedBooking.date}</p>
+                <p>Farmer: {selectedBooking.farmerName}</p>
+                <p>Power consumed: {selectedBooking.powerConsumed} kWh</p>
+                <p>Area: {selectedBooking.areaCovered} acres</p>
+                <p>Status: {selectedBooking.isPaid ? 'Paid' : 'Pending'}</p>
+              </CardContent>
+            </Card>
+          ) : null}
+        </div>
       </div>
 
       {/* Booking History */}
